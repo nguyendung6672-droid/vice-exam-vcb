@@ -36,6 +36,10 @@ h1,h2,h3{margin:0}
 .mission .n{font-family:var(--disp);font-style:italic;font-size:34px;color:#fff;text-shadow:2px 2px 0 var(--hot)}
 .mission .t{font-weight:700;margin-top:2px}
 .mission .m{font-size:12.5px;color:var(--mute);margin-top:6px;min-height:32px}
+.lb{display:block;font-size:12.5px;font-weight:800;letter-spacing:1px;color:var(--mute);text-transform:uppercase;margin:14px 0 6px}
+.in{width:100%;font:inherit;font-size:17px;color:var(--text);background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.2);border-radius:10px;padding:12px 14px;outline:none}
+.in:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(53,230,255,.18)}
+.err{color:var(--bad);font-weight:700;font-size:14px;min-height:20px;margin-top:8px}
 .rules{margin-top:16px;font-size:14.5px;line-height:1.55;color:#eadcf7}
 .rules b{color:var(--gold)}
 .rules ul{margin:8px 0 0;padding-left:20px}
@@ -206,9 +210,66 @@ const HOSTED = location.protocol !== 'file:';
 const root = $('#root'), app = $('#app'), over = $('#over');
 
 /* ---------- storage ---------- */
-let memHist = [];
-function loadHist(){ try{ const v = JSON.parse(localStorage.getItem(KEY) || '[]'); if(Array.isArray(v)) memHist = v; }catch(e){} return memHist; }
-function saveHist(){ try{ localStorage.setItem(KEY, JSON.stringify(memHist)); return true; }catch(e){ return false; } }
+const UKEY = 'vice_exam_users_v1', CKEY = 'vice_exam_current_v1';
+let memHist = [], users = [], me = null, histFor = null;
+const hkey = () => KEY + '__' + me.id;
+function loadHist(){ if(histFor !== me.id){ memHist = []; histFor = me.id; }
+  try{ const v = JSON.parse(localStorage.getItem(hkey()) || '[]'); if(Array.isArray(v)) memHist = v; }catch(e){} return memHist; }
+function saveHist(){ try{ localStorage.setItem(hkey(), JSON.stringify(memHist)); return true; }catch(e){ return false; } }
+function loadUsers(){ try{ const v = JSON.parse(localStorage.getItem(UKEY) || '[]'); if(Array.isArray(v)) users = v; }catch(e){} return users; }
+function saveUsers(){ try{ localStorage.setItem(UKEY, JSON.stringify(users)); }catch(e){} }
+function setCurrent(u){ me = u; try{ if(u) localStorage.setItem(CKEY, u.id); else localStorage.removeItem(CKEY); }catch(e){} }
+// Băm mã PIN để không lưu dạng chữ thường. Chỉ để tách hồ sơ từng người trên cùng thiết bị, không phải bảo mật thật.
+function pinHash(id, pin){ let h = 2166136261, s = id + '|' + pin + '|vice'; for(let r = 0; r < 200; r++){ for(let i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= r; } return (h >>> 0).toString(16); }
+
+/* ---------- login ---------- */
+function login(sel){
+  stopTimer(); G = null; app.className = ''; over.className = ''; over.innerHTML = '';
+  loadUsers();
+  const u = sel && users.find(x => x.id === sel);
+  root.innerHTML = `
+    <div class="logo"><span class="a">VICE EXAM VI</span><span class="b">PHI VỤ VIETCOMBANK</span></div>
+    <div class="sub">Đăng nhập để vào thành phố</div>
+    <div class="panel" style="max-width:520px;margin:0 auto">
+      ${u ? `
+        <div class="sec">XIN CHÀO, ${esc(u.name)}</div>
+        <label class="lb">Mã PIN</label>
+        <input class="in" id="lPin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="4–6 chữ số">
+        <div class="err" id="lErr"></div>
+        <div class="row" style="margin-top:14px"><button class="btn" id="lGo">ĐĂNG NHẬP ▶</button><button class="btn ghost" id="lBack">◀ Chọn người khác</button></div>`
+      : `
+        ${users.length ? `<div class="sec">CHỌN TÀI KHOẢN</div><div class="grid" style="margin-bottom:18px">${users.map(x => `<button class="mission" data-u="${esc(x.id)}"><div class="t">${esc(x.name)}</div><div class="m" style="min-height:0">Bấm để đăng nhập</div></button>`).join('')}</div>` : ''}
+        <div class="sec">${users.length ? 'TẠO TÀI KHOẢN MỚI' : 'TẠO TÀI KHOẢN'}</div>
+        <label class="lb">Tên người chơi</label>
+        <input class="in" id="nName" type="text" autocomplete="off" maxlength="24" placeholder="Ví dụ: Dũng">
+        <label class="lb">Mã PIN (4–6 chữ số)</label>
+        <input class="in" id="nPin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Tự đặt, dùng để đăng nhập lần sau">
+        <div class="err" id="nErr"></div>
+        <div class="row" style="margin-top:14px"><button class="btn" id="nGo">TẠO VÀ VÀO CHƠI ▶</button></div>`}
+      <div class="note">Tài khoản và kết quả lưu ngay trên trình duyệt của thiết bị này, mỗi người một hồ sơ riêng. Không đồng bộ giữa các máy, và mã PIN chỉ để tách hồ sơ chứ không phải lớp bảo mật.</div>
+    </div>`;
+  if(u){
+    const go = () => { if(pinHash(u.id, $('#lPin').value) === u.pin){ setCurrent(u); sfx.lock(); menu(); } else { $('#lErr').textContent = 'Sai mã PIN.'; $('#lPin').value = ''; } };
+    $('#lGo').onclick = go; $('#lPin').onkeydown = e => { if(e.key === 'Enter') go(); };
+    $('#lBack').onclick = () => login(); $('#lPin').focus();
+  } else {
+    root.querySelectorAll('[data-u]').forEach(b => b.onclick = () => login(b.dataset.u));
+    const mk = () => {
+      const name = $('#nName').value.trim(), pin = $('#nPin').value;
+      if(!name) return $('#nErr').textContent = 'Nhập tên người chơi.';
+      if(users.some(x => x.name.toLowerCase() === name.toLowerCase())) return $('#nErr').textContent = 'Tên này đã có, chọn ở danh sách phía trên hoặc đặt tên khác.';
+      if(!/^\d{4,6}$/.test(pin)) return $('#nErr').textContent = 'Mã PIN phải gồm 4 đến 6 chữ số.';
+      const id = 'u' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
+      const nu = { id, name, pin: pinHash(id, pin) };
+      // Kết quả đã lưu từ trước khi có đăng nhập được chuyển cho tài khoản đầu tiên.
+      try{ const old = localStorage.getItem(KEY); if(old && !users.length){ localStorage.setItem(KEY + '__' + id, old); localStorage.removeItem(KEY); } }catch(e){}
+      users.push(nu); saveUsers(); setCurrent(nu); sfx.lock(); menu();
+    };
+    $('#nGo').onclick = mk; $('#nPin').onkeydown = e => { if(e.key === 'Enter') mk(); };
+  }
+  window.scrollTo(0, 0);
+}
+function boot(){ loadUsers(); let id = null; try{ id = localStorage.getItem(CKEY); }catch(e){} const u = users.find(x => x.id === id); if(u){ me = u; menu(); } else login(); }
 
 /* ---------- sound ---------- */
 let muted = false, actx = null;
@@ -279,11 +340,15 @@ function menu(){
       <div class="row" style="margin-top:16px">
         <button class="btn ghost" id="bHist">HỒ SƠ TIỀN ÁN (${hist.length})</button>
         <button class="btn ghost" id="bMute">${muted ? 'Âm thanh: TẮT' : 'Âm thanh: BẬT'}</button>
+        <span style="flex:1"></span>
+        <span class="hint" style="font-size:14px">Người chơi: <b style="color:var(--gold)">${esc(me.name)}</b></span>
+        <button class="btn ghost sm" id="bOut">Đăng xuất</button>
       </div>
     </div>`;
   root.querySelectorAll('.mission').forEach(b => b.onclick = () => start(+b.dataset.exam));
   $('#bHist').onclick = history_;
   $('#bMute').onclick = () => { muted = !muted; menu(); };
+  $('#bOut').onclick = () => { setCurrent(null); login(); };
   window.scrollTo(0, 0);
 }
 
@@ -527,7 +592,7 @@ function history_(){
   root.innerHTML = `<div class="panel">
     <div class="row" style="justify-content:space-between"><button class="btn ghost sm" id="hBack">◀ Menu</button>
       <div class="row"><button class="btn ghost sm" id="hExp">Xuất file</button><button class="btn ghost sm" id="hImp">Nhập file</button><button class="btn ghost sm" id="hClr">Xoá hết</button><input type="file" id="hFile" accept=".json,application/json" hidden></div></div>
-    <div class="sec" style="margin-top:12px">HỒ SƠ TIỀN ÁN</div>
+    <div class="sec" style="margin-top:12px">HỒ SƠ TIỀN ÁN · ${esc(me.name)}</div>
     ${hist.length ? `
     <div class="kpis" style="margin:0 0 16px">
       <div class="kpi"><b>${hist.length}</b><span>Lần chơi</span></div>
@@ -559,7 +624,7 @@ function history_(){
   $('#hClr').onclick = () => { if(arm){ memHist = []; saveHist(); history_(); } else { arm = true; $('#hClr').textContent = 'Bấm lần nữa để xoá sạch'; } };
   window.scrollTo(0, 0);
 }
-menu();
+boot();
 </script>
 </body>
 </html>
